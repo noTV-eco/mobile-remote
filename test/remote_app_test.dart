@@ -24,13 +24,13 @@ void main() {
       'state': {
         'nowPlaying': {'title': 'Song A', 'artist': 'Artist B', 'playing': true},
         'apps': [
-          {'package': 'dev.noemt.alpletv', 'label': 'noTV Music'}
+          {'package': 'dev.noemt.tv.music', 'label': 'noTV Music'}
         ],
-        'art': {'dev.noemt.alpletv.banner': 'v2'},
+        'art': {'dev.noemt.tv.music.banner': 'v2'},
       },
     });
     expect(snap.online, isTrue);
-    expect(snap.apps.single.bannerUrl('living-room'), contains('/api/tv-launcher/art/living-room/dev.noemt.alpletv.webp?v=v2'));
+    expect(snap.apps.single.bannerUrl('living-room'), contains('/api/tv-launcher/art/living-room/dev.noemt.tv.music.webp?v=v2'));
   });
 
   test('RemoteApi posts remote input commands cleanly', () async {
