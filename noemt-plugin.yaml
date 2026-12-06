@@ -1,0 +1,15 @@
+id: mobile-remote
+name: noTV Remote Mobile & Tablet
+kind: client
+version: 1.0.0
+repo: https://git.noemt.dev/noemt/mobile-remote.git
+description: 100% native Flutter Android and iOS phone/tablet TV remote control (not a PWA) with live SSE state and interactive notifications.
+requires:
+  - sso
+  - music
+  - tv-launcher
+  - design
+optional: []
+runtime:
+  type: flutter
+provides: {}
