@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/remote_api.dart';
 import '../i18n/strings.dart';
 import '../models/remote_models.dart';
+import '../theme.dart';
+import 'widgets.dart';
 
 String _hhmm(double epochSec) {
   final d = DateTime.fromMillisecondsSinceEpoch((epochSec * 1000).round());
@@ -78,7 +79,7 @@ class _PartyPanelState extends State<PartyPanel> {
     } catch (e) {
       if (mounted && !quiet) {
         setState(() {
-          _error = e.toString();
+          _error = friendlyError(e);
           _loading = false;
         });
       }
@@ -87,6 +88,7 @@ class _PartyPanelState extends State<PartyPanel> {
 
   Future<void> _do(Future<AuxSession?> Function() op, {String? done}) async {
     if (_busy) return;
+    Haptics.tap();
     setState(() => _busy = true);
     try {
       final s = await op();
@@ -99,169 +101,272 @@ class _PartyPanelState extends State<PartyPanel> {
     } on UnauthorizedException {
       widget.onUnauthorized();
     } catch (e) {
-      if (mounted) _toast(L.t('err_command', {'msg': e}));
+      if (mounted) _toast(L.t('err_command', {'msg': friendlyError(e)}));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _end() async {
+  Future<bool> _confirm(String message, String action, IconData icon) async {
+    final cs = Theme.of(context).colorScheme;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        content: Text(L.t('party_end_confirm')),
+        icon: Icon(icon, color: cs.error),
+        content: Text(message, textAlign: TextAlign.center),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: Text(L.t('cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(L.t('party_end'))),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError),
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(action),
+          ),
         ],
       ),
     );
-    if (ok == true) await _do(() => widget.api.controlAux('close'));
+    return ok == true;
+  }
+
+  Future<void> _end() async {
+    if (await _confirm(L.t('party_end_confirm'), L.t('party_end'), Icons.stop_circle_outlined)) {
+      await _do(() => widget.api.controlAux('close'));
+    }
+  }
+
+  Future<void> _kick(AuxGuest g) async {
+    if (await _confirm(
+      L.t('party_kick_confirm', {'name': g.nickname}),
+      L.t('party_kick'),
+      Icons.person_remove_outlined,
+    )) {
+      await _do(() => widget.api.controlAux('kick', guestId: g.guestId));
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = _session;
-    final children = <Widget>[];
+    final Widget content;
     if (_loading && s == null) {
-      children.add(
-        Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            children: [const CircularProgressIndicator(), const SizedBox(height: 12), Text(L.t('party_loading'))],
-          ),
+      content = Padding(
+        key: const ValueKey('loading'),
+        padding: const EdgeInsets.all(Space.xxl),
+        child: Column(
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: Space.md),
+            Text(L.t('party_loading'), style: theme.textTheme.bodyMedium),
+          ],
         ),
       );
     } else if (_error != null && s == null) {
-      children.addAll([
-        const SizedBox(height: 24),
-        const Icon(Icons.error_outline, size: 40),
-        const SizedBox(height: 8),
-        Text(_error!, textAlign: TextAlign.center),
-        const SizedBox(height: 12),
-        Center(
-          child: FilledButton.tonal(onPressed: _load, child: Text(L.t('retry'))),
-        ),
-      ]);
-    } else if (s == null) {
-      children.add(
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.celebration_rounded, color: theme.colorScheme.primary),
-                    const SizedBox(width: 8),
-                    Text(L.t('party_title'), style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(L.t('party_intro')),
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  key: const Key('party-start'),
-                  onPressed: _busy ? null : () => _do(() => widget.api.startAuxSession(hostName: widget.hostName)),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: Text(L.t('party_start')),
-                ),
-              ],
-            ),
-          ),
+      content = StatusView(
+        key: const ValueKey('error'),
+        icon: Icons.error_outline_rounded,
+        tone: StatusTone.error,
+        compact: true,
+        title: L.t('party_error_title'),
+        message: _error,
+        action: FilledButton.tonalIcon(
+          onPressed: _load,
+          icon: const Icon(Icons.refresh_rounded),
+          label: Text(L.t('retry')),
         ),
       );
+    } else if (s == null) {
+      content = _startCard(theme);
     } else {
-      children.addAll(_activeParty(theme, s));
+      content = Column(
+        key: const ValueKey('active'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _activeParty(theme, s),
+      );
     }
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView(padding: const EdgeInsets.all(14), children: children),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.xl),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: AnimatedSwitcher(duration: const Duration(milliseconds: 220), child: content),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
+  Widget _startCard(ThemeData theme) {
+    final cs = theme.colorScheme;
+    return Card(
+      key: const ValueKey('start'),
+      child: Padding(
+        padding: const EdgeInsets.all(Space.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: Radii.mdAll),
+              child: Icon(Icons.celebration_rounded, color: cs.onPrimaryContainer, size: 30),
+            ),
+            const SizedBox(height: Space.lg),
+            Semantics(header: true, child: Text(L.t('party_title'), style: theme.textTheme.titleLarge)),
+            const SizedBox(height: Space.sm),
+            Text(
+              L.t('party_intro'),
+              style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: Space.xl),
+            FilledButton.icon(
+              key: const Key('party-start'),
+              onPressed: _busy ? null : () => _do(() => widget.api.startAuxSession(hostName: widget.hostName)),
+              icon: _busy
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.play_arrow_rounded),
+              label: Text(L.t('party_start')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _meta(IconData icon, String text) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(icon, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      const SizedBox(width: Space.xs),
+      Flexible(child: Text(text)),
+    ],
+  );
+
   List<Widget> _activeParty(ThemeData theme, AuxSession s) {
     final cs = theme.colorScheme;
+    final sc = StatusColors.of(context);
+    final statusColor = s.paused ? sc.pending : sc.online;
     return [
       Card(
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(Space.lg + 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      L.t('party_title'),
-                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  Chip(
-                    avatar: Icon(
-                      s.paused ? Icons.pause_circle : Icons.circle,
-                      size: 14,
-                      color: s.paused ? cs.tertiary : Colors.green,
-                    ),
-                    label: Text(s.paused ? L.t('party_pause') : L.t('party_active')),
-                  ),
-                ],
-              ),
-              if (s.paused) Text(L.t('party_paused'), style: TextStyle(color: cs.tertiary)),
-              const SizedBox(height: 12),
-              Text(L.t('party_pin'), style: theme.textTheme.labelMedium),
-              SelectableText(
-                s.pin,
-                key: const Key('party-pin'),
-                style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 4),
-              ),
-              if (s.displayUrl.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(L.t('party_link'), style: theme.textTheme.labelMedium),
-                Row(
-                  children: [
-                    Expanded(child: SelectableText(s.displayUrl, maxLines: 2)),
-                    IconButton(
-                      tooltip: L.t('party_copy'),
-                      icon: const Icon(Icons.copy_rounded),
-                      onPressed: () async {
-                        await Clipboard.setData(ClipboardData(text: s.displayUrl));
-                        _toast(L.t('party_copied'));
-                      },
-                    ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 6),
               Wrap(
-                spacing: 16,
-                runSpacing: 4,
+                spacing: Space.md,
+                runSpacing: Space.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.group_rounded, size: 18),
-                      const SizedBox(width: 4),
-                      Text(L.t('party_guests', {'count': s.guestsCount})),
-                    ],
+                  Semantics(
+                    header: true,
+                    child: Text(L.t('party_title'), style: theme.textTheme.titleLarge),
                   ),
-                  if (s.expiresAt > 0)
-                    Row(
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.sm + 2, vertical: Space.xs),
+                    decoration: BoxDecoration(
+                      color: statusColor.withValues(alpha: 0.14),
+                      borderRadius: const BorderRadius.all(Radius.circular(99)),
+                    ),
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.schedule_rounded, size: 18),
-                        const SizedBox(width: 4),
-                        Text(L.t('party_expires', {'time': _hhmm(s.expiresAt)})),
+                        Icon(s.paused ? Icons.pause_rounded : Icons.circle, size: 12, color: statusColor),
+                        const SizedBox(width: Space.xs + 2),
+                        Flexible(
+                          child: Text(
+                            s.paused ? L.t('party_pause') : L.t('party_active'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: statusColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
+                  ),
                 ],
               ),
-              const SizedBox(height: 14),
+              if (s.paused) ...[
+                const SizedBox(height: Space.xs),
+                Text(L.t('party_paused'), style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
+              const SizedBox(height: Space.lg),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(Space.lg),
+                decoration: BoxDecoration(color: cs.primaryContainer, borderRadius: Radii.mdAll),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      L.t('party_pin'),
+                      style: theme.textTheme.labelMedium?.copyWith(color: cs.onPrimaryContainer),
+                    ),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: SelectableText(
+                        s.pin,
+                        key: const Key('party-pin'),
+                        style: theme.textTheme.displaySmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 6,
+                          color: cs.onPrimaryContainer,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                    if (s.displayUrl.isNotEmpty) ...[
+                      const SizedBox(height: Space.sm),
+                      Text(
+                        L.t('party_link'),
+                        style: theme.textTheme.labelMedium?.copyWith(color: cs.onPrimaryContainer),
+                      ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SelectableText(
+                              s.displayUrl,
+                              maxLines: 2,
+                              style: theme.textTheme.bodyMedium?.copyWith(color: cs.onPrimaryContainer),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: L.t('party_copy'),
+                            color: cs.onPrimaryContainer,
+                            icon: const Icon(Icons.copy_rounded),
+                            onPressed: () async {
+                              Haptics.tap();
+                              await Clipboard.setData(ClipboardData(text: s.displayUrl));
+                              _toast(L.t('party_copied'));
+                            },
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: Space.md),
               Wrap(
-                spacing: 8,
-                runSpacing: 8,
+                spacing: Space.lg,
+                runSpacing: Space.xs,
+                children: [
+                  _meta(Icons.group_rounded, L.t('party_guests', {'count': s.guestsCount})),
+                  if (s.expiresAt > 0) _meta(Icons.schedule_rounded, L.t('party_expires', {'time': _hhmm(s.expiresAt)})),
+                ],
+              ),
+              const SizedBox(height: Space.lg),
+              Wrap(
+                spacing: Space.sm,
+                runSpacing: Space.sm,
                 children: [
                   FilledButton.tonalIcon(
                     onPressed: _busy ? null : () => _do(() => widget.api.controlAux('skip')),
@@ -298,40 +403,63 @@ class _PartyPanelState extends State<PartyPanel> {
           ),
         ),
       ),
-      const SizedBox(height: 12),
-      Text(L.t('party_queue'), style: theme.textTheme.titleSmall),
-      const SizedBox(height: 6),
+      const SizedBox(height: Space.sm),
+      SectionHeader(
+        s.queue.isEmpty ? L.t('party_queue') : '${L.t('party_queue')} (${s.queue.length})',
+      ),
       if (s.queue.isEmpty)
-        Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(L.t('party_queue_empty')))
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(Space.lg),
+            child: Row(
+              children: [
+                Icon(Icons.queue_music_rounded, color: cs.onSurfaceVariant),
+                const SizedBox(width: Space.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(L.t('party_queue_empty'), style: theme.textTheme.titleSmall),
+                      const SizedBox(height: Space.xxs),
+                      Text(
+                        L.t('party_queue_empty_hint'),
+                        style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        )
       else
         ...s.queue.map(
           (q) => Card(
-            child: ListTile(
-              leading: q.artwork.isNotEmpty
-                  ? ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: CachedNetworkImage(
-                        imageUrl: q.artwork,
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                        errorWidget: (_, _, _) => const Icon(Icons.music_note),
-                      ),
-                    )
-                  : const Icon(Icons.music_note),
-              title: Text(q.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(
-                [
-                  if (q.artist.isNotEmpty) q.artist,
-                  if (q.addedByName.isNotEmpty) L.t('party_added_by', {'name': q.addedByName}),
-                  if (q.votes > 0) L.t('party_votes', {'count': q.votes}),
-                ].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
+            key: ValueKey('queue-${q.id}'),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.xs, Space.sm),
+              child: Row(
                 children: [
+                  ArtworkBox(url: q.artwork, size: 48),
+                  const SizedBox(width: Space.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(q.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                        Text(
+                          [
+                            if (q.artist.isNotEmpty) q.artist,
+                            if (q.addedByName.isNotEmpty) L.t('party_added_by', {'name': q.addedByName}),
+                            if (q.votes > 0) L.t('party_votes', {'count': q.votes}),
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
                   IconButton(
                     tooltip: L.t('party_play_next'),
                     icon: const Icon(Icons.queue_play_next_rounded),
@@ -348,24 +476,33 @@ class _PartyPanelState extends State<PartyPanel> {
           ),
         ),
       if (s.guests.isNotEmpty) ...[
-        const SizedBox(height: 12),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: Text('${L.t('party_guest_list')} (${s.guests.length})', style: theme.textTheme.titleSmall),
-          children: s.guests
-              .map(
-                (g) => ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.person_outline),
-                  title: Text(g.nickname),
-                  trailing: IconButton(
-                    tooltip: L.t('party_kick'),
-                    icon: const Icon(Icons.person_remove_outlined),
-                    onPressed: _busy ? null : () => _do(() => widget.api.controlAux('kick', guestId: g.guestId)),
+        const SizedBox(height: Space.sm),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading: const Icon(Icons.group_rounded),
+            title: Text('${L.t('party_guest_list')} (${s.guests.length})', style: theme.textTheme.titleSmall),
+            children: s.guests
+                .map(
+                  (g) => ListTile(
+                    leading: CircleAvatar(
+                      radius: 16,
+                      backgroundColor: cs.secondaryContainer,
+                      foregroundColor: cs.onSecondaryContainer,
+                      child: Text(g.nickname.isEmpty ? '?' : g.nickname.characters.first.toUpperCase()),
+                    ),
+                    title: Text(g.nickname, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: IconButton(
+                      tooltip: L.t('party_kick'),
+                      icon: const Icon(Icons.person_remove_outlined),
+                      onPressed: _busy ? null : () => _kick(g),
+                    ),
                   ),
-                ),
-              )
-              .toList(),
+                )
+                .toList(),
+          ),
         ),
       ],
     ];

@@ -191,8 +191,11 @@ enum LinkState { live, connecting, offline }
 
 /// Calm connection indicator: a dot and a short label that cross-fade between states.
 class ConnectionPill extends StatelessWidget {
-  const ConnectionPill({super.key, required this.state});
+  const ConnectionPill({super.key, required this.state, this.showLabel = true});
   final LinkState state;
+
+  /// Dot only (narrow app bars); the label stays available to screen readers.
+  final bool showLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -210,7 +213,7 @@ class ConnectionPill extends StatelessWidget {
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
-        padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xxs),
+        padding: EdgeInsets.symmetric(horizontal: showLabel ? Space.sm : Space.xs + 1, vertical: showLabel ? Space.xxs : Space.xs + 1),
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.14),
           borderRadius: const BorderRadius.all(Radius.circular(99)),
@@ -224,15 +227,18 @@ class ConnectionPill extends StatelessWidget {
               height: 8,
               decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             ),
-            const SizedBox(width: Space.xs + 2),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              child: Text(
-                label,
-                key: ValueKey(label),
-                style: theme.textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700),
+            if (showLabel) ...[
+              const SizedBox(width: Space.xs + 2),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Text(
+                  label,
+                  key: ValueKey(label),
+                  maxLines: 1,
+                  style: theme.textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
