@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api/remote_api.dart';
@@ -7,9 +10,12 @@ import 'services/remote_notifications.dart';
 import 'theme.dart';
 import 'ui/login_screen.dart';
 import 'ui/remote_home.dart';
+import 'ui/widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Draw behind the status and navigation bars; screens pad themselves with SafeArea.
+  unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
   // Last account language first (so notification buttons match), else the device language.
   final saved = await RemotePrefs.getString(RemotePrefs.languageKey);
   saved != null ? L.setLanguage(saved) : L.useDeviceLanguage();
@@ -87,24 +93,41 @@ class _NoemtRemoteAppState extends State<NoemtRemoteApp> {
   Widget _home() {
     switch (_boot) {
       case _Boot.checking:
-        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        return Scaffold(
+          key: const Key('boot-checking'),
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const BrandLogo(size: 96),
+                const SizedBox(height: Space.xl),
+                SizedBox(
+                  width: 120,
+                  child: LinearProgressIndicator(
+                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    semanticsLabel: L.t('loading'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
       case _Boot.unreachable:
         return Scaffold(
+          key: const Key('boot-unreachable'),
           body: SafeArea(
             child: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.cloud_off_rounded, size: 48),
-                    const SizedBox(height: 12),
-                    Text(L.t('server_unreachable'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 8),
-                    Text(L.t('server_unreachable_hint'), textAlign: TextAlign.center),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(onPressed: _check, icon: const Icon(Icons.refresh), label: Text(L.t('retry'))),
-                  ],
+              child: SingleChildScrollView(
+                child: StatusView(
+                  icon: Icons.cloud_off_rounded,
+                  tone: StatusTone.warning,
+                  title: L.t('server_unreachable'),
+                  message: L.t('server_unreachable_hint'),
+                  action: FilledButton.icon(
+                    onPressed: _check,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(L.t('retry')),
+                  ),
                 ),
               ),
             ),
@@ -133,7 +156,12 @@ class _NoemtRemoteAppState extends State<NoemtRemoteApp> {
       theme: NoemtTheme.light(),
       darkTheme: NoemtTheme.dark(),
       themeMode: ThemeMode.system,
-      home: _home(),
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        switchInCurve: Curves.easeOut,
+        switchOutCurve: Curves.easeIn,
+        child: _home(),
+      ),
     );
   }
 }

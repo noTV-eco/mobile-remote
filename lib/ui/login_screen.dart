@@ -1,7 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/sso_client.dart';
 import '../i18n/strings.dart';
+import '../theme.dart';
+import 'widgets.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.sso, required this.onSignedIn, this.notice});
@@ -48,6 +51,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       switch (res) {
         case LoginSuccess(:final session):
+          // Lets the password manager offer to save the credentials.
+          TextInput.finishAutofillContext();
+          Haptics.confirm();
           widget.onSignedIn(session);
         case LoginNeeds2fa():
           setState(() {
@@ -81,6 +87,11 @@ class _LoginScreenState extends State<LoginScreen> {
     _run(() => widget.sso.login(_email.text, _password.text));
   }
 
+  void _cookieLogin() {
+    if (_cookie.text.trim().isEmpty) return;
+    _run(() => widget.sso.loginWithCookie(_cookie.text));
+  }
+
   void _cancel2fa() {
     widget.sso.cancel2fa();
     setState(() {
@@ -89,131 +100,247 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
+  Widget _credentialsForm() {
+    return Column(
+      key: const ValueKey('credentials'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('login-email'),
+          controller: _email,
+          enabled: !_busy,
+          keyboardType: TextInputType.emailAddress,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.next,
+          autofillHints: const [AutofillHints.email, AutofillHints.username],
+          decoration: InputDecoration(labelText: L.t('email'), prefixIcon: const Icon(Icons.alternate_email_rounded)),
+        ),
+        const SizedBox(height: Space.md),
+        TextField(
+          key: const Key('login-password'),
+          controller: _password,
+          enabled: !_busy,
+          obscureText: !_showPassword,
+          autocorrect: false,
+          enableSuggestions: false,
+          textInputAction: TextInputAction.done,
+          autofillHints: const [AutofillHints.password],
+          decoration: InputDecoration(
+            labelText: L.t('password'),
+            prefixIcon: const Icon(Icons.lock_outline_rounded),
+            suffixIcon: IconButton(
+              tooltip: _showPassword ? L.t('hide_password') : L.t('show_password'),
+              icon: Icon(_showPassword ? Icons.visibility_off_rounded : Icons.visibility_rounded),
+              onPressed: () => setState(() => _showPassword = !_showPassword),
+            ),
+          ),
+          onSubmitted: (_) => _submit(),
+        ),
+      ],
+    );
+  }
+
+  Widget _twoFaForm(ThemeData theme) {
+    return Column(
+      key: const ValueKey('2fa'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.verified_user_outlined, color: theme.colorScheme.primary),
+            const SizedBox(width: Space.sm),
+            Expanded(child: Text(L.t('two_fa_title'), style: theme.textTheme.titleMedium)),
+          ],
+        ),
+        const SizedBox(height: Space.md),
+        TextField(
+          key: const Key('login-2fa'),
+          controller: _totp,
+          enabled: !_busy,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: TextInputType.visiblePassword,
+          textInputAction: TextInputAction.done,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          style: theme.textTheme.titleMedium?.copyWith(letterSpacing: 2),
+          decoration: InputDecoration(labelText: L.t('two_fa_code'), prefixIcon: const Icon(Icons.pin_outlined)),
+          onSubmitted: (_) => _submit(),
+        ),
+      ],
+    );
+  }
+
+  Widget _message(ThemeData theme, String text, {required bool error}) {
+    final cs = theme.colorScheme;
+    final bg = error ? cs.errorContainer : cs.tertiaryContainer;
+    final fg = error ? cs.onErrorContainer : cs.onTertiaryContainer;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        padding: const EdgeInsets.all(Space.md),
+        decoration: BoxDecoration(color: bg, borderRadius: Radii.smAll),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(error ? Icons.error_outline_rounded : Icons.info_outline_rounded, size: 20, color: fg),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: Text(
+                text,
+                key: error ? const Key('login-error') : null,
+                style: theme.textTheme.bodyMedium?.copyWith(color: fg),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    const motion = Duration(milliseconds: 220);
     return Scaffold(
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+        child: LayoutBuilder(
+          builder: (context, viewport) => SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.xl),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
+              constraints: BoxConstraints(minHeight: (viewport.maxHeight - Space.xl * 2).clamp(0, double.infinity)),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
                   child: AutofillGroup(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Row(
-                          children: [
-                            Icon(Icons.settings_remote_rounded, color: theme.colorScheme.primary, size: 30),
-                            const SizedBox(width: 10),
-                            Text(
-                              L.t('app_title'),
-                              style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                        const Center(child: BrandLogo(size: 88)),
+                        const SizedBox(height: Space.lg),
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            L.t('app_title'),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                        ),
+                        const SizedBox(height: Space.sm),
+                        AnimatedSwitcher(
+                          duration: motion,
+                          child: Text(
+                            _needs2fa ? L.t('two_fa_hint') : L.t('sign_in_subtitle'),
+                            key: ValueKey(_needs2fa),
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                          ),
+                        ),
+                        const SizedBox(height: Space.xl),
+                        Card(
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.all(Space.xl),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                AnimatedSize(
+                                  duration: motion,
+                                  curve: Curves.easeOutCubic,
+                                  alignment: Alignment.topCenter,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (_error != null) ...[
+                                        _message(theme, _error!, error: true),
+                                        const SizedBox(height: Space.lg),
+                                      ] else if (widget.notice != null) ...[
+                                        _message(theme, widget.notice!, error: false),
+                                        const SizedBox(height: Space.lg),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                AnimatedSwitcher(
+                                  duration: motion,
+                                  child: _needs2fa ? _twoFaForm(theme) : _credentialsForm(),
+                                ),
+                                const SizedBox(height: Space.lg),
+                                FilledButton(
+                                  key: const Key('login-submit'),
+                                  onPressed: _busy ? null : _submit,
+                                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                                  child: AnimatedSwitcher(
+                                    duration: motion,
+                                    child: _busy
+                                        ? SizedBox(
+                                            key: const ValueKey('busy'),
+                                            width: 22,
+                                            height: 22,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.5,
+                                              semanticsLabel: L.t('loading'),
+                                              color: cs.onSurface.withValues(alpha: 0.6),
+                                            ),
+                                          )
+                                        : Text(
+                                            _needs2fa ? L.t('verify') : L.t('sign_in'),
+                                            key: ValueKey(_needs2fa),
+                                          ),
+                                  ),
+                                ),
+                                if (_needs2fa) ...[
+                                  const SizedBox(height: Space.xs),
+                                  TextButton(onPressed: _busy ? null : _cancel2fa, child: Text(L.t('cancel'))),
+                                ],
+                              ],
                             ),
-                          ],
+                          ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          _needs2fa ? L.t('two_fa_hint') : L.t('sign_in_subtitle'),
-                          style: theme.textTheme.bodyMedium,
-                        ),
-                        if (widget.notice != null && _error == null) ...[
-                          const SizedBox(height: 12),
-                          Text(widget.notice!, style: TextStyle(color: theme.colorScheme.tertiary)),
-                        ],
-                        const SizedBox(height: 18),
                         if (!_needs2fa) ...[
-                          TextField(
-                            key: const Key('login-email'),
-                            controller: _email,
-                            enabled: !_busy,
-                            keyboardType: TextInputType.emailAddress,
-                            autocorrect: false,
-                            textInputAction: TextInputAction.next,
-                            autofillHints: const [AutofillHints.email, AutofillHints.username],
-                            decoration: InputDecoration(labelText: L.t('email'), border: const OutlineInputBorder()),
+                          const SizedBox(height: Space.md),
+                          TextButton.icon(
+                            onPressed: _busy ? null : () => setState(() => _showCookie = !_showCookie),
+                            icon: Icon(_showCookie ? Icons.expand_less_rounded : Icons.cookie_outlined, size: 20),
+                            label: Text(_showCookie ? L.t('hide_cookie') : L.t('use_cookie')),
                           ),
-                          const SizedBox(height: 12),
-                          TextField(
-                            key: const Key('login-password'),
-                            controller: _password,
-                            enabled: !_busy,
-                            obscureText: !_showPassword,
-                            textInputAction: TextInputAction.done,
-                            autofillHints: const [AutofillHints.password],
-                            decoration: InputDecoration(
-                              labelText: L.t('password'),
-                              border: const OutlineInputBorder(),
-                              suffixIcon: IconButton(
-                                tooltip: _showPassword ? L.t('hide_password') : L.t('show_password'),
-                                icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
-                                onPressed: () => setState(() => _showPassword = !_showPassword),
-                              ),
-                            ),
-                            onSubmitted: (_) => _submit(),
+                          AnimatedSize(
+                            duration: motion,
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.topCenter,
+                            child: !_showCookie
+                                ? const SizedBox(width: double.infinity)
+                                : Padding(
+                                    padding: const EdgeInsets.only(top: Space.sm),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        TextField(
+                                          key: const Key('login-cookie'),
+                                          controller: _cookie,
+                                          enabled: !_busy,
+                                          autocorrect: false,
+                                          enableSuggestions: false,
+                                          decoration: InputDecoration(labelText: L.t('cookie_label')),
+                                          onSubmitted: (_) => _cookieLogin(),
+                                        ),
+                                        const SizedBox(height: Space.sm),
+                                        OutlinedButton(
+                                          onPressed: _busy ? null : _cookieLogin,
+                                          child: Text(L.t('connect')),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                           ),
-                        ] else ...[
-                          Text(L.t('two_fa_title'), style: theme.textTheme.titleMedium),
-                          const SizedBox(height: 10),
-                          TextField(
-                            key: const Key('login-2fa'),
-                            controller: _totp,
-                            enabled: !_busy,
-                            autofocus: true,
-                            keyboardType: TextInputType.text,
-                            autofillHints: const [AutofillHints.oneTimeCode],
-                            decoration: InputDecoration(
-                              labelText: L.t('two_fa_code'),
-                              border: const OutlineInputBorder(),
-                            ),
-                            onSubmitted: (_) => _submit(),
-                          ),
-                        ],
-                        if (_error != null) ...[
-                          const SizedBox(height: 12),
-                          Text(
-                            _error!,
-                            key: const Key('login-error'),
-                            style: TextStyle(color: theme.colorScheme.error),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: _busy ? null : _submit,
-                          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-                          child: _busy
-                              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                              : Text(_needs2fa ? L.t('verify') : L.t('sign_in')),
-                        ),
-                        if (_needs2fa)
-                          TextButton(onPressed: _busy ? null : _cancel2fa, child: Text(L.t('cancel')))
-                        else ...[
-                          const SizedBox(height: 4),
-                          TextButton(
-                            onPressed: () => setState(() => _showCookie = !_showCookie),
-                            child: Text(L.t('use_cookie')),
-                          ),
-                          if (_showCookie) ...[
-                            TextField(
-                              controller: _cookie,
-                              enabled: !_busy,
-                              autocorrect: false,
-                              decoration: InputDecoration(
-                                labelText: L.t('cookie_label'),
-                                border: const OutlineInputBorder(),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            OutlinedButton(
-                              onPressed: _busy ? null : () => _run(() => widget.sso.loginWithCookie(_cookie.text)),
-                              child: Text(L.t('connect')),
-                            ),
-                          ],
                         ],
                       ],
                     ),

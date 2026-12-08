@@ -179,6 +179,9 @@ class SsoClient {
       body = (jsonDecode(r.body) as Map).cast<String, dynamic>();
     } catch (_) {}
     if (r.statusCode >= 400) {
+      if (r.statusCode == 401) return LoginError(L.t('err_wrong_credentials'));
+      if (r.statusCode == 429) return LoginError(L.t('err_too_many_attempts'));
+      if (r.statusCode >= 500) return LoginError(L.t('err_server'));
       return LoginError((body['error'] ?? L.t('err_sign_in_failed', {'status': r.statusCode})).toString());
     }
     if (body['requires2fa'] == true) {
