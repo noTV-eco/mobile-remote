@@ -61,16 +61,26 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
-      - name: Install the NDK Flutter expects (Gradle's on-demand download is flaky)
+      - name: Install the NDK Flutter expects (Gradle's sdkmanager download fails to unzip it)
         run: |
           set -euo pipefail
           ndk=$(grep -rhoE 'ndkVersion: String = "[0-9.]+"' "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" | grep -oE '[0-9.]+' | head -1)
-          echo "NDK $ndk"
-          for i in 1 2 3; do
-            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null && break
-            echo "retry $i"; rm -rf "$ANDROID_HOME/ndk/$ndk"; sleep 15
-          done
-          test -f "$ANDROID_HOME/ndk/$ndk/source.properties"
+          dest="$ANDROID_HOME/ndk/$ndk"
+          if [ -f "$dest/source.properties" ]; then echo "NDK $ndk preinstalled"; exit 0; fi
+          read -r file sha1 < <(curl -fsSL https://dl.google.com/android/repository/repository2-3.xml | python3 -c '
+          import sys, xml.etree.ElementTree as E
+          for p in E.parse(sys.stdin).getroot().iter("remotePackage"):
+              if p.get("path") == "ndk;" + sys.argv[1]:
+                  for a in p.iter("archive"):
+                      if a.findtext("host-os") == "linux":
+                          print(a.findtext("complete/url"), a.findtext("complete/checksum"))' "$ndk")
+          echo "NDK $ndk from $file"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/ndk.zip" "https://dl.google.com/android/repository/$file"
+          echo "$sha1  $RUNNER_TEMP/ndk.zip" | sha1sum -c -
+          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP/ndk"
+          sudo mkdir -p "$ANDROID_HOME/ndk" && sudo mv "$RUNNER_TEMP"/ndk/android-ndk-* "$dest"
+          rm -f "$RUNNER_TEMP/ndk.zip"
+          grep -q "Pkg.Revision = $ndk" "$dest/source.properties"
       - run: flutter build apk --release
       - name: Sign and name the APK
         env:
