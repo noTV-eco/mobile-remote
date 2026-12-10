@@ -61,6 +61,16 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: flutter pub get
+      - name: Install the NDK Flutter expects (Gradle's on-demand download is flaky)
+        run: |
+          set -euo pipefail
+          ndk=$(grep -rhoE 'ndkVersion: String = "[0-9.]+"' "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" | grep -oE '[0-9.]+' | head -1)
+          echo "NDK $ndk"
+          for i in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$ndk" > /dev/null && break
+            echo "retry $i"; rm -rf "$ANDROID_HOME/ndk/$ndk"; sleep 15
+          done
+          test -f "$ANDROID_HOME/ndk/$ndk/source.properties"
       - run: flutter build apk --release
       - name: Sign and name the APK
         env:
