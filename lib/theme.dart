@@ -1,5 +1,5 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noemt_m3e/noemt_m3e.dart';
 
 /// Spacing scale (logical pixels). Use these instead of one-off numbers.
 abstract final class Space {
@@ -14,10 +14,10 @@ abstract final class Space {
 
 /// Corner radii.
 abstract final class Radii {
-  static const double sm = 8;
-  static const double md = 14;
-  static const double lg = 20;
-  static const double xl = 28;
+  static const double sm = M3eShape.small;
+  static const double md = M3eShape.large;
+  static const double lg = M3eShape.largeIncreased;
+  static const double xl = M3eShape.extraLarge;
 
   static const BorderRadius smAll = BorderRadius.all(Radius.circular(sm));
   static const BorderRadius mdAll = BorderRadius.all(Radius.circular(md));
@@ -86,114 +86,20 @@ class NoemtTheme {
     offline: Color(0xFF9AA0A6),
   );
 
-  static ThemeData light() => _build(Brightness.light);
-  static ThemeData dark() => _build(Brightness.dark);
+  static AccountTheme get _fallback => AccountTheme.fallback.copyWith(seed: accent);
+  static final Map<ThemeData, ThemeData> _withStatus = Map.identity();
 
-  static ThemeData _build(Brightness b) {
-    final dark = b == Brightness.dark;
-    final bg = dark ? bgDark : bgLight;
-    final panel = dark ? panelDark : panelLight;
-    final line = dark ? lineDark : lineLight;
-    final cs = ColorScheme.fromSeed(seedColor: accent, brightness: b, surface: panel).copyWith(outlineVariant: line);
-    final base = ThemeData(useMaterial3: true, brightness: b, colorScheme: cs);
-    final text = base.textTheme.copyWith(
-      headlineSmall: base.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.2),
-      titleLarge: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-      titleMedium: base.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-      titleSmall: base.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.2),
-    );
-    const buttonShape = RoundedRectangleBorder(borderRadius: Radii.mdAll);
-    const buttonMin = Size(64, 48);
-    final overlay = SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      systemNavigationBarColor: Colors.transparent,
-      systemNavigationBarContrastEnforced: false,
-      statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-      statusBarBrightness: b,
-      systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-    );
+  /// Material 3 Expressive themes for the account theme (fallback: the remote accent).
+  static ThemeData light([AccountTheme? t]) => _build(t ?? _fallback, Brightness.light);
+  static ThemeData dark([AccountTheme? t]) => _build(t ?? _fallback, Brightness.dark);
 
-    return base.copyWith(
-      scaffoldBackgroundColor: bg,
-      canvasColor: bg,
-      textTheme: text,
-      extensions: [dark ? statusDark : statusLight],
-      appBarTheme: AppBarTheme(
-        backgroundColor: bg,
-        surfaceTintColor: Colors.transparent,
-        scrolledUnderElevation: 0,
-        elevation: 0,
-        centerTitle: false,
-        systemOverlayStyle: overlay,
-        titleTextStyle: text.titleLarge?.copyWith(color: cs.onSurface),
-      ),
-      cardTheme: CardThemeData(
-        color: panel,
-        elevation: 0,
-        margin: const EdgeInsets.symmetric(vertical: Space.xs),
-        shape: RoundedRectangleBorder(borderRadius: Radii.mdAll, side: BorderSide(color: line)),
-      ),
-      dividerTheme: DividerThemeData(color: line, space: 1, thickness: 1),
-      filledButtonTheme: FilledButtonThemeData(
-        style: FilledButton.styleFrom(minimumSize: buttonMin, shape: buttonShape),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          minimumSize: buttonMin,
-          shape: buttonShape,
-          side: BorderSide(color: cs.outline.withValues(alpha: 0.5)),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(minimumSize: buttonMin, shape: buttonShape),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: bg,
-        border: const OutlineInputBorder(borderRadius: Radii.mdAll),
-        enabledBorder: OutlineInputBorder(borderRadius: Radii.mdAll, borderSide: BorderSide(color: line)),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: Radii.mdAll,
-          borderSide: BorderSide(color: cs.primary, width: 2),
-        ),
-      ),
-      chipTheme: base.chipTheme.copyWith(
-        shape: const RoundedRectangleBorder(borderRadius: Radii.smAll),
-        side: BorderSide(color: line),
-        backgroundColor: panel,
-      ),
-      segmentedButtonTheme: SegmentedButtonThemeData(
-        style: SegmentedButton.styleFrom(
-          minimumSize: const Size(0, 48),
-          side: BorderSide(color: line),
-          selectedBackgroundColor: cs.secondaryContainer,
-          selectedForegroundColor: cs.onSecondaryContainer,
-        ),
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: panel,
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: cs.secondaryContainer,
-        elevation: 0,
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      ),
-      snackBarTheme: const SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: Radii.mdAll),
-      ),
-      dialogTheme: const DialogThemeData(shape: RoundedRectangleBorder(borderRadius: Radii.xlAll)),
-      bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: panel,
-        surfaceTintColor: Colors.transparent,
-        showDragHandle: true,
-        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.xl))),
-      ),
-      popupMenuTheme: PopupMenuThemeData(
-        color: panel,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: Radii.mdAll, side: BorderSide(color: line)),
-      ),
-      progressIndicatorTheme: ProgressIndicatorThemeData(color: cs.primary, linearTrackColor: line),
+  static ThemeData _build(AccountTheme t, Brightness b) {
+    final base = NoemtM3e.theme(t, b);
+    final hit = _withStatus[base];
+    if (hit != null) return hit;
+    if (_withStatus.length > 16) _withStatus.clear();
+    return _withStatus[base] = base.copyWith(
+      extensions: [b == Brightness.dark ? statusDark : statusLight],
     );
   }
 }

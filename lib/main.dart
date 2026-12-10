@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noemt_m3e/noemt_m3e.dart';
 
 import 'api/remote_api.dart';
 import 'auth/sso_client.dart';
@@ -41,12 +42,30 @@ class _NoemtRemoteAppState extends State<NoemtRemoteApp> {
   SessionInfo? _session;
   _Boot _boot = _Boot.checking;
   String? _notice;
+  late final AccountThemeController _theme = AccountThemeController(
+    headers: () => ssoCookieHeaders(_sso.cookie),
+    fallbackSeed: NoemtTheme.accent,
+    onLanguage: (lang) {
+      if (!mounted || lang == L.language) return;
+      setState(() => _applyLanguage(lang));
+    },
+    onSignedOut: _check,
+  );
 
   @override
   void initState() {
     super.initState();
+    _theme.start();
     _check();
   }
+
+  @override
+  void dispose() {
+    _theme.dispose();
+    super.dispose();
+  }
+
+  void _syncTheme() => _session == null ? _theme.disconnect() : _theme.connect();
 
   Future<void> _check() async {
     setState(() => _boot = _Boot.checking);
@@ -62,6 +81,7 @@ class _NoemtRemoteAppState extends State<NoemtRemoteApp> {
         _session = s.authenticated ? s : null;
         _boot = _Boot.ready;
       });
+      _syncTheme();
     } on SessionCheckException {
       // Keep the cookie: offline is not signed out.
       if (mounted) setState(() => _boot = _Boot.unreachable);
@@ -79,6 +99,7 @@ class _NoemtRemoteAppState extends State<NoemtRemoteApp> {
       _session = s;
       _notice = null;
     });
+    _syncTheme();
   }
 
   void _signedOut({bool expired = false}) {
@@ -88,6 +109,7 @@ class _NoemtRemoteAppState extends State<NoemtRemoteApp> {
       _session = null;
       _notice = expired ? L.t('err_signed_out') : null;
     });
+    _syncTheme();
   }
 
   Widget _home() {
@@ -150,17 +172,24 @@ class _NoemtRemoteAppState extends State<NoemtRemoteApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: L.t('app_title'),
-      debugShowCheckedModeBanner: false,
-      theme: NoemtTheme.light(),
-      darkTheme: NoemtTheme.dark(),
-      themeMode: ThemeMode.system,
-      home: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 280),
-        switchInCurve: Curves.easeOut,
-        switchOutCurve: Curves.easeIn,
-        child: _home(),
+    return AccountThemeBuilder(
+      controller: _theme,
+      builder: (context, _, _, mode) => MaterialApp(
+        title: L.t('app_title'),
+        debugShowCheckedModeBanner: false,
+        locale: Locale(L.language),
+        supportedLocales: const [Locale('en'), Locale('de')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: NoemtTheme.light(_theme.effective),
+        darkTheme: NoemtTheme.dark(_theme.effective),
+        themeMode: mode,
+        builder: M3eScale.wrap,
+        home: AnimatedSwitcher(
+          duration: M3eMotion.medium,
+          switchInCurve: M3eMotion.emphasized,
+          switchOutCurve: M3eMotion.emphasizedAccelerate,
+          child: _home(),
+        ),
       ),
     );
   }

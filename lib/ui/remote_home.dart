@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noemt_m3e/noemt_m3e.dart';
 
 import '../api/remote_api.dart';
 import '../auth/sso_client.dart';
@@ -1074,6 +1075,8 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> with WidgetsBinding
                   _loadDevices();
                   final dev = _selectedId;
                   if (dev != null) _loadConfig(dev, quiet: true);
+                } else if (v == 'appearance') {
+                  showAppearanceSheet(context);
                 } else if (v == 'signout') {
                   _signOut();
                 }
@@ -1094,6 +1097,13 @@ class _RemoteHomeScreenState extends State<RemoteHomeScreen> with WidgetsBinding
                 PopupMenuItem(
                   value: 'refresh',
                   child: ListTile(leading: const Icon(Icons.refresh_rounded), title: Text(L.t('refresh'))),
+                ),
+                PopupMenuItem(
+                  value: 'appearance',
+                  child: ListTile(
+                    leading: const Icon(Icons.palette_outlined),
+                    title: Text(M3eStrings.of(context).tr('appearance')),
+                  ),
                 ),
                 PopupMenuItem(
                   value: 'signout',
