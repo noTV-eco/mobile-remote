@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:noemt_m3e/noemt_m3e.dart';
 
 import '../api/remote_api.dart';
 import '../i18n/strings.dart';
@@ -89,10 +90,10 @@ class StatusView extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(color: bg, shape: BoxShape.circle),
+              M3eShapeAvatar(
+                spec: M3eShapeSpec.cookie9,
+                size: 80,
+                background: bg,
                 child: Icon(icon, size: 34, color: fg),
               ),
               const SizedBox(height: Space.lg),
